@@ -1,7 +1,7 @@
 // Relatórios semanais por e-mail (Separação, Expedição e Controle de Caixas e Insumos).
 //
 // Roda no GitHub Actions (.github/workflows/relatorio-semanal.yml): dispara toda sexta às 16h45
-// de Brasília, gera tudo e envia às 18h00 (ver "horário do envio" abaixo). Passos:
+// de Brasília (disparo 16h30, envio 16h45; ver "horário do envio" abaixo). Passos:
 //   1. Atualiza os dados com o Tiny, um sistema por vez (os três usam o mesmo token do Tiny,
 //      então nunca em paralelo): Expedição (notas), baixa automática das caixas (SP) e Separação.
 //   2. Abre os painéis publicados num navegador sem tela, escolhe "últimos 7 dias" e clica nos
@@ -53,17 +53,18 @@ const br = (iso) => iso.split('-').reverse().join('/');
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- horário do envio (só na execução agendada) ----------
-// O GitHub dispara o agendamento às 16h45 e pode atrasar. O robô gera tudo cedo (para dar tempo de
-// ver se algo falhou) e só envia às 18h00. Se o disparo atrasar demais (depois das 20h) ou cair fora
+// O GitHub dispara o agendamento às 16h30 e pode atrasar. O robô gera tudo e envia às 16h45 (se o
+// disparo atrasar, envia assim que os PDFs ficam prontos; antes disso, espera). Se o disparo atrasar demais (depois das 20h) ou cair fora
 // da sexta, não envia sozinho: falha com aviso no log, em vez de mandar e-mail de madrugada.
 const AGENDADO = process.env.GITHUB_EVENT_NAME === 'schedule';
-const HORA_ENVIO = 18 * 3600;  // segundos desde 00:00 em Brasília
+const HORA_ENVIO = 16 * 3600 + 45 * 60;  // segundos desde 00:00 em Brasília (para mudar o horário do envio, só este número e o cron do workflow)
 const HORA_LIMITE = 20 * 3600;
 const agoraBrasilia = () => {
   const [h, m, s] = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Sao_Paulo', hour12: false }).split(':').map(Number);
   return h * 3600 + m * 60 + s;
 };
 const hhmm = (seg) => `${String(Math.floor(seg / 3600)).padStart(2, '0')}:${String(Math.floor((seg % 3600) / 60)).padStart(2, '0')}`;
+const AVISO_AUTOMATICO = `E-mail automático, enviado toda sexta às ${hhmm(HORA_ENVIO)}h. Dados atualizados com o Tiny antes de gerar os relatórios.`;
 function conferirHorario() {
   if (!AGENDADO) return;
   const dia = new Date().toLocaleDateString('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' });
@@ -76,7 +77,7 @@ async function esperarHoraDoEnvio() {
   if (!AGENDADO) return;
   const falta = HORA_ENVIO - agoraBrasilia();
   if (falta > 0) {
-    console.log(`Relatórios prontos às ${hhmm(agoraBrasilia())}. Aguardando até as 18:00 para enviar (${Math.ceil(falta / 60)} min).`);
+    console.log(`Relatórios prontos às ${hhmm(agoraBrasilia())}. Aguardando até as ${hhmm(HORA_ENVIO)} para enviar (${Math.ceil(falta / 60)} min).`);
     await pausa(falta * 1000);
   }
   conferirHorario();
@@ -272,9 +273,10 @@ async function enviarEmail(inicio, fim) {
       ${avisos.length ? `<div style="border:1px solid #fecaca;background:#fef2f2;border-radius:8px;padding:10px 14px;"><b style="color:#b91c1c;">Atenção</b><ul>${avisos.map((a) => `<li>${a}</li>`).join('')}</ul></div>` : ''}
       <p style="margin:14px 0 0;">Atenciosamente,</p>
       ${TEM_ASSINATURA ? '<p style="margin:42px 0 0;"><img src="cid:assinatura-paulicomp" width="480" alt="Ronaldo dos Santos, Paulicomp" style="display:block;width:480px;max-width:100%;height:auto;border:0;"></p>' : ''}
+      <p style="margin:24px 0 0;color:#64748b;font-size:12px;">${AVISO_AUTOMATICO}</p>
       ${MODO_TESTE ? '<p style="color:#64748b;font-size:12px;">Este é um envio de teste.</p>' : ''}
     </div>`;
-  const texto = `Prezados, boa tarde!\n\nSegue anexo relatório semanal do Almoxarifado.${anexos.length < 8 ? `\n\nAtenção: foram anexados ${anexos.length} de 8 relatórios.` : ''}${avisos.length ? '\n\nAtenção: ' + avisos.join(' ') : ''}\n\nAtenciosamente,${MODO_TESTE ? '\n\n\nEste é um envio de teste.' : ''}`;
+  const texto = `Prezados, boa tarde!\n\nSegue anexo relatório semanal do Almoxarifado.${anexos.length < 8 ? `\n\nAtenção: foram anexados ${anexos.length} de 8 relatórios.` : ''}${avisos.length ? '\n\nAtenção: ' + avisos.join(' ') : ''}\n\nAtenciosamente,\n\n${AVISO_AUTOMATICO}${MODO_TESTE ? '\n\n\nEste é um envio de teste.' : ''}`;
 
   // Tira espaços e quebras de linha que sobram ao copiar e colar (o Google mostra a senha de
   // aplicativo em 4 grupos de 4 letras; ela vale sem os espaços e tem 16 caracteres).

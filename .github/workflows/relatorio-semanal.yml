@@ -1,11 +1,12 @@
 name: Relatório semanal por e-mail
 
-# Dispara toda sexta às 16h45 de Brasília (UTC-3, sem horário de verão): 19h45 em UTC.
-# O robô gera os relatórios e só ENVIA às 18h00 (espera dentro da execução). O GitHub pode atrasar
-# o disparo (em 27/11/2026 atrasou 6 horas); por isso sai cedo e, se passar das 20h, não envia.
+# Dispara toda sexta às 16h30 de Brasília (UTC-3, sem horário de verão): 19h30 em UTC.
+# O robô gera os relatórios e ENVIA às 16h45 (espera dentro da execução; HORA_ENVIO no script).
+# O GitHub pode atrasar o disparo (em 27/11/2026 atrasou 6 horas); por isso sai antes e, se
+# passar das 20h, não envia. Para mudar o horário do envio, mude o cron e HORA_ENVIO juntos.
 on:
   schedule:
-    - cron: '45 19 * * 5'
+    - cron: '30 19 * * 5'
   workflow_dispatch:
     inputs:
       teste:
