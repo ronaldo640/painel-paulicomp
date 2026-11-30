@@ -1,7 +1,7 @@
 // Relatórios semanais por e-mail (Separação, Expedição e Controle de Caixas e Insumos).
 //
-// Roda no GitHub Actions (.github/workflows/relatorio-semanal.yml), toda sexta às 18h
-// de Brasília. Passos:
+// Roda no GitHub Actions (.github/workflows/relatorio-semanal.yml): dispara toda sexta às 16h45
+// de Brasília, gera tudo e envia às 18h00 (ver "horário do envio" abaixo). Passos:
 //   1. Atualiza os dados com o Tiny, um sistema por vez (os três usam o mesmo token do Tiny,
 //      então nunca em paralelo): Expedição (notas), baixa automática das caixas (SP) e Separação.
 //   2. Abre os painéis publicados num navegador sem tela, escolhe "últimos 7 dias" e clica nos
@@ -52,6 +52,36 @@ const somaDias = (iso, n) => {
 const br = (iso) => iso.split('-').reverse().join('/');
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---------- horário do envio (só na execução agendada) ----------
+// O GitHub dispara o agendamento às 16h45 e pode atrasar. O robô gera tudo cedo (para dar tempo de
+// ver se algo falhou) e só envia às 18h00. Se o disparo atrasar demais (depois das 20h) ou cair fora
+// da sexta, não envia sozinho: falha com aviso no log, em vez de mandar e-mail de madrugada.
+const AGENDADO = process.env.GITHUB_EVENT_NAME === 'schedule';
+const HORA_ENVIO = 18 * 3600;  // segundos desde 00:00 em Brasília
+const HORA_LIMITE = 20 * 3600;
+const agoraBrasilia = () => {
+  const [h, m, s] = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Sao_Paulo', hour12: false }).split(':').map(Number);
+  return h * 3600 + m * 60 + s;
+};
+const hhmm = (seg) => `${String(Math.floor(seg / 3600)).padStart(2, '0')}:${String(Math.floor((seg % 3600) / 60)).padStart(2, '0')}`;
+function conferirHorario() {
+  if (!AGENDADO) return;
+  const dia = new Date().toLocaleDateString('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' });
+  const agora = agoraBrasilia();
+  if (dia !== 'Fri' || agora >= HORA_LIMITE) {
+    throw new Error(`Execução agendada fora do horário (${dia} ${hhmm(agora)} em Brasília; o limite é sexta até 20:00). O GitHub atrasou o disparo e o e-mail NÃO foi enviado, para não chegar fora de hora. Se ainda quiser mandar, rode à mão: Actions > Run workflow, com a caixa "teste" desmarcada.`);
+  }
+}
+async function esperarHoraDoEnvio() {
+  if (!AGENDADO) return;
+  const falta = HORA_ENVIO - agoraBrasilia();
+  if (falta > 0) {
+    console.log(`Relatórios prontos às ${hhmm(agoraBrasilia())}. Aguardando até as 18:00 para enviar (${Math.ceil(falta / 60)} min).`);
+    await pausa(falta * 1000);
+  }
+  conferirHorario();
+}
+
 // ---------- 1. atualização com o Tiny ----------
 async function chamar(base, caminho) {
   const resp = await fetch(base + caminho, { signal: AbortSignal.timeout(120000) });
@@ -61,6 +91,10 @@ async function chamar(base, caminho) {
   return json || {};
 }
 
+// O Tiny responde "A consulta não retornou registros" quando o dia não teve movimento (sábado, domingo,
+// feriado). Isso não é falha: não vai no aviso do e-mail, só no log.
+const semMovimento = (msg) => /n[ãa]o retornou registros/i.test(String(msg || ''));
+
 async function sincronizar() {
   const hoje = hojeIso();
   const periodo = `dataInicial=${encodeURIComponent(br(somaDias(hoje, -DIAS_SYNC)))}&dataFinal=${encodeURIComponent(br(hoje))}`;
@@ -68,7 +102,7 @@ async function sincronizar() {
   // Expedição: notas fiscais das três filiais.
   try {
     const j = await chamar(URL_EXPEDICAO, `/api/tiny-sync?${periodo}`);
-    const erros = (j.results || []).filter((r) => r.error);
+    const erros = (j.results || []).filter((r) => r.error && !semMovimento(r.error));
     if (j.warning) avisos.push(`Expedição: ${j.warning}`);
     if (erros.length) avisos.push(`Expedição: falha ao atualizar ${erros.map((e) => `${e.filial} (${e.error})`).join('; ')}.`);
     console.log('Expedição sincronizada:', JSON.stringify(j.results || j));
@@ -84,7 +118,8 @@ async function sincronizar() {
       const j = await chamar(URL_EXPEDICAO, `/api/caixa-auto-executar?filial=SP&data=${dia}`);
       console.log(`Baixa automática de caixas ${dia}:`, j.notas_novas_processadas, 'notas novas');
     } catch (e) {
-      avisos.push(`Caixas (SP): falha na baixa automática de ${br(dia)} (${e.message}). O consumo pode estar incompleto.`);
+      if (semMovimento(e.message)) console.log(`Baixa automática de caixas ${dia}: sem notas no dia (${e.message}).`);
+      else avisos.push(`Caixas (SP): falha na baixa automática de ${br(dia)} (${e.message}). O consumo pode estar incompleto.`);
     }
     await pausa(3000);
   }
@@ -114,7 +149,8 @@ async function sincronizar() {
       console.log(`Separação ${br(dia)}:`, JSON.stringify(j.results || j));
       if (j.warning) avisos.push(`Separação: ${j.warning}`);
       for (const r of j.results || []) {
-        if (r.error) avisos.push(`Separação ${br(dia)}: falha ao atualizar ${r.filial} (${r.error}).`);
+        if (r.error && semMovimento(r.error)) console.log(`Separação ${br(dia)}: ${r.filial} sem pedidos no dia (${r.error}).`);
+        else if (r.error) avisos.push(`Separação ${br(dia)}: falha ao atualizar ${r.filial} (${r.error}).`);
         else if (r.pedidosProcessados < r.pedidosEncontrados) {
           // Só no log, fora do e-mail da diretoria: o limite por execução é esperado em dias movimentados e
           // os pedidos mais antigos do dia costumam já estar gravados pelas rotinas das 4h e das 8h.
@@ -305,6 +341,7 @@ async function testarLoginGmail() {
 }
 
 async function main() {
+  conferirHorario();
   conferirConfiguracao();
   await testarLoginGmail();
   const hoje = hojeIso();
@@ -326,6 +363,7 @@ async function main() {
     await browser.close();
   }
 
+  await esperarHoraDoEnvio();
   await enviarEmail(inicio, hoje);
   if (!anexos.length) process.exitCode = 1; // nenhum PDF: o GitHub marca a execução como falha
 }

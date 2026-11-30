@@ -1,10 +1,11 @@
 name: Relatório semanal por e-mail
 
-# Toda sexta às 18h de Brasília (UTC-3, sem horário de verão): 21h em UTC.
-# O GitHub pode atrasar execuções agendadas em alguns minutos nos horários de pico.
+# Dispara toda sexta às 16h45 de Brasília (UTC-3, sem horário de verão): 19h45 em UTC.
+# O robô gera os relatórios e só ENVIA às 18h00 (espera dentro da execução). O GitHub pode atrasar
+# o disparo (em 27/11/2026 atrasou 6 horas); por isso sai cedo e, se passar das 20h, não envia.
 on:
   schedule:
-    - cron: '0 21 * * 5'
+    - cron: '45 19 * * 5'
   workflow_dispatch:
     inputs:
       teste:
@@ -19,7 +20,7 @@ on:
 jobs:
   enviar:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 150
     defaults:
       run:
         working-directory: automacao/relatorio-semanal

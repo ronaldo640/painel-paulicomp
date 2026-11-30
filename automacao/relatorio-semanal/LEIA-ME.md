@@ -1,6 +1,6 @@
 # Relatório semanal por e-mail
 
-Toda **sexta às 18h (Brasília)** o GitHub roda `relatorio-semanal.mjs`, que:
+Toda **sexta às 16h45 (Brasília)** o GitHub dispara `relatorio-semanal.mjs`, que gera tudo e **envia o e-mail às 18h00** (espera dentro da execução; assim dá tempo de ver no log se algo falhou). Se o GitHub atrasar o disparo e passar das 20h, o robô **não envia** e a execução termina com erro explicando o motivo. Execuções à mão (Run workflow) enviam na hora. O robô:
 
 1. **Atualiza os dados com o Tiny**, um sistema de cada vez (todos usam o mesmo token do Tiny):
    notas da Expedição (últimos 14 dias, as 3 filiais), baixa automática das caixas da SP (hoje e 2 dias anteriores)
@@ -37,7 +37,7 @@ A execução agendada de sexta sempre envia a todos.
 
 ## Observações
 
-- O horário no GitHub é em UTC (`0 21 * * 5` = 18h de Brasília). O GitHub pode atrasar execuções agendadas alguns minutos.
+- O horário no GitHub é em UTC (`45 19 * * 5` = 16h45 de Brasília). O GitHub pode atrasar execuções agendadas (em 27/11/2026 atrasou 6 horas, por isso o disparo é cedo e o envio espera as 18h). Os dados do Tiny são os de ~16h50; pedidos feitos depois disso entram só na semana seguinte.
 - No Controle de Caixas, o ranking e a "Referência" do relatório seguem os últimos 7 dias; a tabela de modelos e os
   insumos continuam com a janela de 30 dias, que é a base do ponto de reposição.
 - Para mudar quem recebe, edite `RELATORIO_DESTINOS`. Para trocar o dia ou a hora, edite o `cron` em
