@@ -2814,6 +2814,33 @@
             };
         }
 
+        // Gráficos do dia (consumo e Fulfillment): só os modelos com quantidade no dia, do maior para o
+        // menor, com a altura do quadro acompanhando o número de barras.
+        function cxSoComConsumo(modelos) {
+            return (modelos || []).filter(m => Number(m.quantidade) > 0).sort((a, b) => b.quantidade - a.quantidade);
+        }
+        function cxAjustarAltura(canvasId, n) {
+            const wrap = document.getElementById(canvasId).parentElement;
+            wrap.style.height = Math.max(240, 90 + n * 34) + 'px';
+        }
+        // Mensagem centralizada quando não há nenhuma barra.
+        function cxPluginSemDados(texto) {
+            return {
+                id: 'semDados',
+                afterDraw(chart) {
+                    if (chart.data.labels.length) return;
+                    const { ctx, chartArea } = chart;
+                    ctx.save();
+                    ctx.fillStyle = '#64748b';
+                    ctx.font = '600 13px Inter, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(texto, (chartArea.left + chartArea.right) / 2, (chartArea.top + chartArea.bottom) / 2);
+                    ctx.restore();
+                },
+            };
+        }
+
         let cxRankingDados = []; // média real + Fulfillment por modelo (usado no relatório)
         async function cxLoadConsumoModelos(dias) {
             let payload;
@@ -2855,11 +2882,14 @@
                 cxToast('Erro: ' + err.message, 'error');
                 return;
             }
-            const modelos = payload.modelos;
+            const modelos = cxSoComConsumo(payload.modelos);
             document.getElementById('cxStatTotalFulfillment').innerHTML = payload.total + ' <span class="unit">caixas</span>';
 
             const ctx = document.getElementById('cxFulfillmentChart').getContext('2d');
             if (cxFulfillmentChart) cxFulfillmentChart.destroy();
+            cxAjustarAltura('cxFulfillmentChart', modelos.length);
+            const opcoes = cxBarraHorizontalOptions('un');
+            opcoes.scales.y.ticks.autoSkip = false; // mostra o nome de todas as barras
             cxFulfillmentChart = new Chart(ctx, {
                 type: 'bar',
                 data: {
@@ -2872,7 +2902,8 @@
                         maxBarThickness: 20,
                     }],
                 },
-                options: cxBarraHorizontalOptions('un'),
+                options: opcoes,
+                plugins: [cxPluginSemDados('Nenhum envio neste dia')],
             });
         }
 
@@ -2886,11 +2917,14 @@
                 cxToast('Erro: ' + err.message, 'error');
                 return;
             }
-            const modelos = payload.modelos;
+            const modelos = cxSoComConsumo(payload.modelos);
             document.getElementById('cxStatTotalDia').innerHTML = payload.total + ' <span class="unit">caixas</span>';
 
             const ctx = document.getElementById('cxConsumoChart').getContext('2d');
             if (cxConsumoChart) cxConsumoChart.destroy();
+            cxAjustarAltura('cxConsumoChart', modelos.length);
+            const opcoes = cxBarraHorizontalOptions('un');
+            opcoes.scales.y.ticks.autoSkip = false; // mostra o nome de todas as barras
             cxConsumoChart = new Chart(ctx, {
                 type: 'bar',
                 data: {
@@ -2903,7 +2937,8 @@
                         maxBarThickness: 20,
                     }],
                 },
-                options: cxBarraHorizontalOptions('un'),
+                options: opcoes,
+                plugins: [cxPluginSemDados('Nenhum consumo neste dia')],
             });
         }
 
