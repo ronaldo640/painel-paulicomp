@@ -56,7 +56,9 @@ const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 // O GitHub dispara o agendamento às 16h30 e pode atrasar. O robô gera tudo e envia às 16h45 (se o
 // disparo atrasar, envia assim que os PDFs ficam prontos; antes disso, espera). Se o disparo atrasar demais (depois das 20h) ou cair fora
 // da sexta, não envia sozinho: falha com aviso no log, em vez de mandar e-mail de madrugada.
-const AGENDADO = process.env.GITHUB_EVENT_NAME === 'schedule';
+// "Agendado" = disparo automático: o cron do GitHub (reserva) ou o disparador externo, que chama o workflow
+// com o campo "automatico" marcado. Execução à mão não é "agendada": envia na hora e sem trava de horário.
+const AGENDADO = process.env.GITHUB_EVENT_NAME === 'schedule' || process.env.MODO_AUTOMATICO === 'true';
 const HORA_ENVIO = 16 * 3600 + 45 * 60;  // segundos desde 00:00 em Brasília (para mudar o horário do envio, só este número e o cron do workflow)
 const HORA_LIMITE = 20 * 3600;
 const agoraBrasilia = () => {
@@ -71,6 +73,32 @@ function conferirHorario() {
   const agora = agoraBrasilia();
   if (dia !== 'Fri' || agora >= HORA_LIMITE) {
     throw new Error(`Execução agendada fora do horário (${dia} ${hhmm(agora)} em Brasília; o limite é sexta até 20:00). O GitHub atrasou o disparo e o e-mail NÃO foi enviado, para não chegar fora de hora. Se ainda quiser mandar, rode à mão: Actions > Run workflow, com a caixa "teste" desmarcada.`);
+  }
+}
+// Trava contra e-mail em duplicidade: o disparo externo e o cron do GitHub (reserva) podem rodar os dois.
+// Numa execução automática, se já existe um ENVIO REAL de hoje mais antigo (em andamento ou concluído com
+// sucesso), esta não envia de novo. O título da execução ("ENVIO REAL"/"TESTE") vem do run-name do workflow.
+// Execução à mão nunca é barrada: reenviar de propósito é permitido. Se a consulta ao GitHub falhar, segue
+// e envia (melhor um e-mail repetido do que nenhum).
+async function envioRealDeHoje() {
+  if (!AGENDADO || MODO_TESTE) return null;
+  const repo = process.env.GITHUB_REPOSITORY;
+  const atual = Number(process.env.GITHUB_RUN_ID);
+  if (!repo || !atual) return null;
+  try {
+    const headers = { Accept: 'application/vnd.github+json' };
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const resp = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/relatorio-semanal.yml/runs?per_page=30`, { headers, signal: AbortSignal.timeout(20000) });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const { workflow_runs: runs = [] } = await resp.json();
+    const hoje = hojeIso();
+    return runs.find((r) => r.id < atual
+      && /ENVIO REAL/.test(r.display_title || '')
+      && new Date(r.created_at).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }) === hoje
+      && (r.status !== 'completed' || r.conclusion === 'success')) || null;
+  } catch (e) {
+    console.warn(`Não foi possível conferir se já houve envio hoje (${e.message}); seguindo normalmente.`);
+    return null;
   }
 }
 async function esperarHoraDoEnvio() {
@@ -344,6 +372,11 @@ async function testarLoginGmail() {
 
 async function main() {
   conferirHorario();
+  const outro = await envioRealDeHoje();
+  if (outro) {
+    console.log(`Já existe um envio real de hoje (execução #${outro.run_number}, ${outro.status}${outro.conclusion ? '/' + outro.conclusion : ''}). Esta execução não envia de novo.`);
+    return;
+  }
   conferirConfiguracao();
   await testarLoginGmail();
   const hoje = hojeIso();

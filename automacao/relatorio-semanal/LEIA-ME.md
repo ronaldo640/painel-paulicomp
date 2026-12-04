@@ -35,6 +35,15 @@ Actions > "Relatório semanal por e-mail" > **Run workflow**. Com a caixa "teste
 só para `RELATORIO_TESTE_DESTINO`, com `[TESTE]` no assunto. Desmarque a caixa para enviar a todos na hora.
 A execução agendada de sexta sempre envia a todos.
 
+## Disparo pontual (cron-job.org) e trava contra duplicidade
+
+O agendador do GitHub **não garante horário** (já atrasou 6 horas). Por isso o disparo principal é um serviço externo gratuito (cron-job.org) que, toda sexta às 16h30 (fuso America/Sao_Paulo), faz um `POST` em
+`https://api.github.com/repos/ronaldo640/painel-paulicomp/actions/workflows/relatorio-semanal.yml/dispatches`
+com o cabeçalho `Authorization: Bearer <token>` (token fine-grained só deste repositório, permissão **Actions: leitura e escrita**, validade 1 ano; **renovar antes de vencer**), `Accept: application/vnd.github+json` e o corpo
+`{"ref":"main","inputs":{"teste":"false","automatico":"true"}}`.
+
+O cron do GitHub continua como **reserva**. Se os dois rodarem, só um e-mail sai: numa execução automática o robô olha as execuções de hoje (o título "ENVIO REAL" vem do `run-name`) e, se já houver um envio real mais antigo em andamento ou concluído, não envia de novo. Execução à mão nunca é barrada.
+
 ## Observações
 
 - O horário no GitHub é em UTC (`30 19 * * 5` = 16h30 de Brasília). O GitHub pode atrasar execuções agendadas (em 27/11/2026 atrasou 6 horas, por isso o disparo sai 15 minutos antes do envio). Os dados do Tiny são os de ~16h35; pedidos feitos depois disso entram só na semana seguinte.

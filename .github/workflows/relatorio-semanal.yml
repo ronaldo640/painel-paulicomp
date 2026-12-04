@@ -1,9 +1,14 @@
 name: Relatório semanal por e-mail
 
-# Dispara toda sexta às 16h30 de Brasília (UTC-3, sem horário de verão): 19h30 em UTC.
-# O robô gera os relatórios e ENVIA às 16h45 (espera dentro da execução; HORA_ENVIO no script).
-# O GitHub pode atrasar o disparo (em 27/11/2026 atrasou 6 horas); por isso sai antes e, se
-# passar das 20h, não envia. Para mudar o horário do envio, mude o cron e HORA_ENVIO juntos.
+# Título da execução: "ENVIO REAL" ou "TESTE". O robô usa isso para não mandar o e-mail em duplicidade.
+run-name: ${{ (github.event_name == 'workflow_dispatch' && inputs.teste) && 'Relatório semanal (TESTE)' || 'Relatório semanal (ENVIO REAL)' }}
+
+# O disparo PRINCIPAL é externo (cron-job.org chamando workflow_dispatch às 16h30 de Brasília, com
+# teste=false e automatico=true): o agendador do GitHub não garante horário. O cron abaixo é só
+# RESERVA (16h30 de Brasília = 19h30 UTC) e, se ambos rodarem, a trava anti-duplicidade evita o 2º e-mail.
+# O robô gera os relatórios e ENVIA às 16h45 (espera dentro da execução; HORA_ENVIO no script) e,
+# numa execução automática depois das 20h ou fora da sexta, não envia.
+# Para mudar o horário do envio, mude o cron, o disparador externo e HORA_ENVIO juntos.
 on:
   schedule:
     - cron: '30 19 * * 5'
@@ -13,6 +18,10 @@ on:
         description: 'Enviar só para o destinatário de teste (desmarque para enviar a todos)'
         type: boolean
         default: true
+      automatico:
+        description: 'Uso do disparador externo: espera até 16h45, não envia depois das 20h e não duplica o envio (deixe desmarcado ao rodar à mão)'
+        type: boolean
+        default: false
       guardar_pdfs:
         description: 'Guardar os PDFs na execução por 1 dia, só para conferir (o repositório é público: deixe desmarcado, salvo no teste)'
         type: boolean
@@ -22,6 +31,9 @@ jobs:
   enviar:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
     defaults:
       run:
         working-directory: automacao/relatorio-semanal
@@ -47,6 +59,8 @@ jobs:
           RELATORIO_COPIA: ${{ vars.RELATORIO_COPIA || secrets.RELATORIO_COPIA }}
           RELATORIO_TESTE_DESTINO: ${{ vars.RELATORIO_TESTE_DESTINO || secrets.RELATORIO_TESTE_DESTINO }}
           MODO_TESTE: ${{ github.event_name == 'workflow_dispatch' && inputs.teste || 'false' }}
+          MODO_AUTOMATICO: ${{ github.event_name == 'workflow_dispatch' && inputs.automatico || 'false' }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       # Os PDFs têm dados da operação e este repositório é público: só são guardados se
       # alguém marcar "guardar_pdfs" ao rodar à mão, e por apenas 1 dia. Nas execuções
