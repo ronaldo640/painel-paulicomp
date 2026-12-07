@@ -1,0 +1,49 @@
+name: Reservas - releitura noturna do catálogo
+
+# Reserva criada ou baixada num produto não aparece na lista de alterações de estoque do Tiny.
+# Para a página /reservas enxergar reservas novas, o painel relê o catálogo produto a produto,
+# sempre os lidos há mais tempo: 1 h por noite em cada filial (~2.700 produtos), uma volta
+# completa a cada ~4 noites. Só leitura no Tiny; nada é alterado.
+# 01h de Brasília = 04h UTC (o agendador do GitHub pode atrasar alguns minutos).
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      minutos:
+        description: 'Quantos minutos ler em cada filial'
+        type: number
+        default: 60
+
+concurrency:
+  group: reservas-releitura
+  cancel-in-progress: false
+
+jobs:
+  reler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        filial: [SUL, TRADE]
+    steps:
+      - name: Reler o catálogo da filial ${{ matrix.filial }}
+        env:
+          FILIAL: ${{ matrix.filial }}
+          MINUTOS: ${{ inputs.minutos || 60 }}
+        run: |
+          fim=$(( $(date +%s) + MINUTOS * 60 ))
+          total=0; mudaram=0; voltas=0
+          while [ "$(date +%s)" -lt "$fim" ]; do
+            r=$(curl -s --max-time 75 "https://painel-paulicomp.vercel.app/api/reservas?filial=$FILIAL&rotativo=1" || true)
+            l=$(echo "$r" | grep -o '"lidos":[0-9]*' | cut -d: -f2)
+            m=$(echo "$r" | grep -o '"mudaram":[0-9]*' | cut -d: -f2)
+            if [ -z "$l" ]; then echo "Resposta inesperada: $(echo "$r" | head -c 200)"; sleep 30; continue; fi
+            total=$((total + l)); mudaram=$((mudaram + ${m:-0})); voltas=$((voltas + 1))
+            if [ $((voltas % 10)) = 1 ]; then echo "$FILIAL: $total produtos relidos, $mudaram com reserva diferente; mais antigo: $(echo "$r" | grep -o '"maisAntigo":"[^"]*"' | cut -d'"' -f4)"; fi
+            if echo "$r" | grep -q '"bloqueado":true'; then echo "Tiny pediu pausa; esperando 2 min"; sleep 120; fi
+          done
+          echo "$FILIAL: fim. $total produtos relidos, $mudaram com reserva diferente."

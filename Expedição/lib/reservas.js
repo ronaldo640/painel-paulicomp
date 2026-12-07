@@ -387,6 +387,37 @@ export async function reservasHandler(req, res) {
 
     const avisos = [];
     let faltam = 0, bloqueado = false;
+    // Releitura rotativa do catálogo (agendada à noite): relê os produtos lidos há mais tempo.
+    // Reserva criada num produto não aparece na lista de alterações do Tiny; só relendo produto
+    // a produto ela é vista. Cada chamada lê o que der em ~40 s; quem chama repete.
+    if (req.query.rotativo === '1') {
+      const token = process.env[FILIAIS[filial]];
+      if (!token) return res.status(200).json({ ok: false, error: `${FILIAIS[filial]} não configurado na Vercel.` });
+      const inicio = Date.now();
+      let lidos = 0, mudaram = 0, bloq = false;
+      while (Date.now() - inicio < LIMITE_MS && !bloq) {
+        const lote = await sql`SELECT produto_id, reservado::float AS reservado FROM reserva_produtos WHERE filial = ${filial}
+          ORDER BY lido_em ASC NULLS FIRST, produto_id LIMIT 40`;
+        if (!lote.length) break;
+        for (const { produto_id, reservado } of lote) {
+          if (Date.now() - inicio > LIMITE_MS) break;
+          try {
+            const r = await tiny('produto.obter.estoque.php', { token, id: String(produto_id) });
+            const p = r.produto || {};
+            const novo = num(p.saldoReservado) ?? 0;
+            if (novo !== Number(reservado || 0)) mudaram++;
+            await gravarEstoque(sql, filial, produto_id, num(p.saldo), novo);
+          } catch (e) {
+            if (bloqueio(e)) { bloq = true; break; }
+            await sql`DELETE FROM reserva_produtos WHERE filial = ${filial} AND produto_id = ${produto_id}`;
+          }
+          lidos++;
+          await esperar(PAUSA_MS);
+        }
+      }
+      const [m] = await sql`SELECT to_char(MIN(lido_em) AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') AS mais_antigo FROM reserva_produtos WHERE filial = ${filial}`;
+      return res.status(200).json({ ok: true, filial, lidos, mudaram, bloqueado: bloq, maisAntigo: m?.mais_antigo || null });
+    }
     // Relê o estoque de um produto só (botão ↻ da linha), na hora.
     if (req.query.produto) {
       const token = process.env[FILIAIS[filial]];
