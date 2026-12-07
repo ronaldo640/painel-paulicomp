@@ -510,6 +510,27 @@ export async function reservasHandler(req, res) {
     // interessa para limpar reservas: sai da tela e vai só para o Excel.
     const linhas = todas.filter(l => l.situacao !== 'pedido_sem_reserva');
     const pedidosSemReserva = todas.filter(l => l.situacao === 'pedido_sem_reserva');
+    // Reserva sem pedido aberto: mostra as últimas notas de venda do produto (da base de vendas do
+    // painel), para achar de onde veio a reserva presa (ex.: pedido já enviado/entregue que não a baixou).
+    const skusSem = [...new Set(linhas.filter(l => l.semPedido > 0 && l.sku).map(l => l.sku.toUpperCase()))];
+    if (skusSem.length) {
+      try {
+        const notas = await sql`SELECT * FROM (
+            SELECT upper(i.sku) AS sku, n.numero, to_char(n.data, 'DD/MM/YYYY') AS data, n.canal, i.quantidade::float AS qtd,
+              row_number() OVER (PARTITION BY upper(i.sku) ORDER BY n.data DESC, n.numero DESC) AS rn
+            FROM venda_itens i JOIN venda_notas n ON n.nota_id = i.nota_id
+            WHERE n.filial = ${filial} AND upper(i.sku) = ANY(${skusSem})) x
+          WHERE rn <= 3`;
+        const porSku = new Map();
+        for (const n of notas) {
+          if (!porSku.has(n.sku)) porSku.set(n.sku, []);
+          porSku.get(n.sku).push({ numero: n.numero, data: n.data, canal: n.canal, qtd: n.qtd });
+        }
+        for (const l of linhas) if (l.semPedido > 0) l.ultimasNotas = porSku.get(String(l.sku).toUpperCase()) || [];
+      } catch (e) {
+        console.error('Últimas notas das reservas:', e.message);
+      }
+    }
     const [cont] = await sql`SELECT COUNT(*)::int AS total, COUNT(lido_em)::int AS lidos FROM reserva_produtos WHERE filial = ${filial}`;
 
     return res.status(200).json({
