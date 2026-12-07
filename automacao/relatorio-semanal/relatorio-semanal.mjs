@@ -61,6 +61,9 @@ const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 const AGENDADO = process.env.GITHUB_EVENT_NAME === 'schedule' || process.env.MODO_AUTOMATICO === 'true';
 const HORA_ENVIO = 16 * 3600 + 45 * 60;  // segundos desde 00:00 em Brasília (para mudar o horário do envio, só este número e o cron do workflow)
 const HORA_LIMITE = 20 * 3600;
+// Sextas em que a execução AUTOMÁTICA não envia (feriados). A execução à mão não é afetada.
+// Para incluir outra data, acrescente 'AAAA-MM-DD' na lista.
+const DATAS_SEM_ENVIO = new Set(['2026-12-25', '2027-01-01']);
 const agoraBrasilia = () => {
   const [h, m, s] = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Sao_Paulo', hour12: false }).split(':').map(Number);
   return h * 3600 + m * 60 + s;
@@ -371,6 +374,10 @@ async function testarLoginGmail() {
 }
 
 async function main() {
+  if (AGENDADO && DATAS_SEM_ENVIO.has(hojeIso())) {
+    console.log(`Hoje (${br(hojeIso())}) está na lista de datas sem envio (feriado). Nada foi atualizado nem enviado.`);
+    return;
+  }
   conferirHorario();
   const outro = await envioRealDeHoje();
   if (outro) {
