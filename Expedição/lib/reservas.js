@@ -23,7 +23,10 @@ import { tiny, esperar, bloqueio } from './saldo-insuficiente.js';
 const FILIAIS = { SUL: 'TINY_TOKEN_SUL', TRADE: 'TINY_TOKEN_TRADE' };
 // Situações de pedido que ainda não viraram nota (a nota baixa o estoque e
 // solta a reserva). Código usado na busca → nome mostrado na tela.
-const SITUACOES = { aberto: 'Em aberto', aprovado: 'Aprovado', preparando_envio: 'Preparando envio', dados_incompletos: 'Dados incompletos' };
+const SITUACOES = { aberto: 'Em aberto', aprovado: 'Aprovado', preparando_envio: 'Preparando envio', dados_incompletos: 'Dados incompletos', faturado: 'Faturado' };
+// Pedido Faturado tem nota mas pode continuar segurando a reserva (ex.: 21850 da Sul): conta,
+// e a linha fica marcada como "reserva presa em pedido faturado" para resolver no Tiny.
+const SEGURA_COM_NOTA = new Set(['Faturado']);
 const LIMITE_MS = 40000;
 const PAUSA_MS = 1100;
 const VALIDADE_HORAS = 6;   // pedidos e estoque lidos há menos que isso não são relidos
@@ -351,10 +354,12 @@ export function montarReservas(produtos, pedidos) {
         if (it.sku) porSku.set(it.sku, l);
       }
       // Pedido que já tem nota: o estoque foi baixado pela nota, então não explica reserva.
-      if (!ped.nota_id) l.emPedidos += Number(it.qtd || 0);
-      const item = { numero: ped.numero, data: ped.data, situacao: ped.situacao, qtd: Number(it.qtd || 0), comNota: !!ped.nota_id };
+      const conta = !ped.nota_id || SEGURA_COM_NOTA.has(ped.situacao);
+      if (conta) l.emPedidos += Number(it.qtd || 0);
+      if (conta && ped.nota_id) l.emFaturado = (l.emFaturado || 0) + Number(it.qtd || 0);
+      const item = { numero: ped.numero, data: ped.data, situacao: ped.situacao, qtd: Number(it.qtd || 0), comNota: !!ped.nota_id && !conta, faturado: !!ped.nota_id && conta };
       // Pedido com nota não aparece na linha (confunde); vai só para o Excel, para limpeza no Tiny.
-      (ped.nota_id ? l.pedidosComNota : l.pedidos).push(item);
+      (conta ? l.pedidos : l.pedidosComNota).push(item);
     }
   }
   const vistas = new Set();
@@ -365,12 +370,13 @@ export function montarReservas(produtos, pedidos) {
     if (!(l.reservado > 0) && !l.pedidos.length) continue;
     l.semPedido = Math.max(l.reservado - l.emPedidos, 0);
     l.situacao = l.reservado > 0 && !l.emPedidos ? 'sem_pedido'
+      : l.reservado > 0 && l.emFaturado > 0 ? 'faturado'
       : l.reservado > l.emPedidos ? 'parcial'
       : l.reservado === l.emPedidos ? 'ok'
       : 'pedido_sem_reserva';
     linhas.push(l);
   }
-  const ordem = { sem_pedido: 0, parcial: 1, pedido_sem_reserva: 2, ok: 3 };
+  const ordem = { faturado: 0, sem_pedido: 1, parcial: 2, pedido_sem_reserva: 3, ok: 4 };
   linhas.sort((a, b) => ordem[a.situacao] - ordem[b.situacao] || b.semPedido - a.semPedido || b.reservado - a.reservado || a.sku.localeCompare(b.sku));
   return linhas;
 }

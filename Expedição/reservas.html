@@ -29,6 +29,7 @@
   #tabela th:first-child, #tabela td:first-child { padding-left: 0; }
   #tabela th.r, #tabela td.r { padding-right: 14px; }
   #tabela td.acao { padding-right: 0; text-align: right; width: 1%; }
+  .peds .fat { color: var(--bad); }
   .peds .ult-tit { margin-top: 4px; font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; }
   .peds .ult { color: var(--muted); }
   td.forte { font-weight: 700; }
@@ -80,6 +81,7 @@
         <button type="button" data-ver="todos" aria-pressed="true">Todos</button>
         <button type="button" data-ver="sem" aria-pressed="false">Reserva sem pedido</button>
         <button type="button" data-ver="ped" aria-pressed="false">Com pedido em aberto</button>
+        <button type="button" data-ver="fat" aria-pressed="false">Pedido faturado</button>
       </div>
     </div>
     <div class="field"><label for="f-busca">SKU, produto ou pedido</label><input type="text" id="f-busca" placeholder="Buscar…" autocomplete="off"></div>
@@ -93,7 +95,7 @@
 
   <section class="card">
     <div class="cab"><h2>Produtos com reserva</h2><span class="muted" id="cont" style="font-size:.85rem"></span></div>
-    <p class="nota"><b>Reservado</b> é o saldo reservado do produto no Tiny. <b>Em pedidos</b> é quanto os pedidos de venda ainda não faturados (Em aberto, Aprovado, Preparando envio, Dados incompletos) pedem desse produto. <b>Sem pedido</b> é a diferença: reserva que nenhum pedido em aberto explica, provavelmente manual ou esquecida.</p>
+    <p class="nota"><b>Reservado</b> é o saldo reservado do produto no Tiny. <b>Em pedidos</b> é quanto os pedidos de venda ainda não faturados (Em aberto, Aprovado, Preparando envio, Dados incompletos e Faturado) pedem desse produto. <b>Sem pedido</b> é a diferença: reserva que nenhum pedido em aberto explica, provavelmente manual ou esquecida.</p>
     <div class="rolagem">
       <table id="tabela">
         <thead><tr><th>Produto</th><th class="r">Saldo</th><th class="r">Reservado</th><th class="r">Em pedidos</th><th class="r">Sem pedido</th><th>Situação</th><th>Pedidos em aberto</th><th class="acao" aria-label="Reler"></th></tr></thead>
@@ -106,7 +108,7 @@
     <details>
       <summary>Como a conta é feita</summary>
       <p class="nota" style="margin-top:10px">O painel lê no Tiny o saldo e o reservado de todos os produtos da filial e os itens de todos os pedidos em aberto (Em aberto, Aprovado, Preparando envio e Dados incompletos). Para cada produto, compara o reservado com a soma dos pedidos.</p>
-      <p class="nota" style="margin-top:8px"><b>Sem pedido:</b> tem reserva e nenhum pedido em aberto. <b>Parcial:</b> parte da reserva tem pedido, o resto não. <b>OK:</b> a reserva bate com os pedidos. Baixou uma reserva no Tiny? Clique no <b>↻</b> no fim da linha para reler aquele produto na hora; os produtos com reserva também são relidos a cada atualização, e toda noite o painel relê uma parte do catálogo (volta completa a cada ~4 noites) para achar reservas novas. Pedido que continua aberto no Tiny mas <b>já tem nota fiscal</b> não conta e não aparece na linha (a nota já baixou o estoque); ele fica na aba "Pedidos em aberto" do Excel, com a coluna "Já tem nota", para você fechar no Tiny. Quando a reserva não tem pedido aberto, a linha mostra as <b>últimas notas de venda do produto</b>: é por elas que se acha a reserva presa de um pedido já enviado ou entregue. Pedido aberto em produto <b>sem reserva</b> (por exemplo, com estoque já lançado, ou em Preparando envio) também não aparece aqui: não segura reserva, e fica só no Excel, com "Segura reserva = Não".</p>
+      <p class="nota" style="margin-top:8px"><b>Sem pedido:</b> tem reserva e nenhum pedido em aberto. <b>Parcial:</b> parte da reserva tem pedido, o resto não. <b>Presa em pedido faturado:</b> a reserva é de um pedido que já está Faturado (tem nota), mas não foi baixada no Tiny: é a pendência a resolver no pedido. <b>OK:</b> a reserva bate com os pedidos. Baixou uma reserva no Tiny? Clique no <b>↻</b> no fim da linha para reler aquele produto na hora; os produtos com reserva também são relidos a cada atualização, e toda noite o painel relê uma parte do catálogo (volta completa a cada ~4 noites) para achar reservas novas. Pedido que continua aberto no Tiny mas <b>já tem nota fiscal</b> não conta e não aparece na linha (a nota já baixou o estoque); ele fica na aba "Pedidos em aberto" do Excel, com a coluna "Já tem nota", para você fechar no Tiny. Quando a reserva não tem pedido aberto, a linha mostra as <b>últimas notas de venda do produto</b>: é por elas que se acha a reserva presa de um pedido já enviado ou entregue. Pedido aberto em produto <b>sem reserva</b> (por exemplo, com estoque já lançado, ou em Preparando envio) também não aparece aqui: não segura reserva, e fica só no Excel, com "Segura reserva = Não".</p>
       <p class="nota" style="margin-top:8px">A primeira leitura de cada filial lê o estoque produto a produto e pode levar de 30 min a 1 h (o Tiny só deixa ler aos poucos e só lista alterações dos últimos 30 dias); a página continua sozinha enquanto estiver aberta, e o que já foi lido fica guardado. Depois disso, as atualizações pegam só o que mudou. Depois disso, o que foi lido há menos de 6 h não é lido de novo. Nada é alterado no Tiny.</p>
     </details>
   </section>
@@ -120,6 +122,7 @@
   const NOMES = { SUL: 'PAULICOMP SUL', TRADE: 'COMP TRADE' };
   const CURTO = { SUL: 'Sul', TRADE: 'Trade' };
   const SIT = {
+    faturado: ['Presa em pedido faturado', 'bad'],
     sem_pedido: ['Sem pedido', 'bad'],
     parcial: ['Parcial', 'warn'],
     pedido_sem_reserva: ['Pedido sem reserva', 'neutral'],
@@ -203,6 +206,7 @@
     return dados.linhas.filter(l => {
       if (ver === 'sem' && !(l.semPedido > 0)) return false;
       if (ver === 'ped' && !l.pedidos.length) return false;
+      if (ver === 'fat' && l.situacao !== 'faturado') return false;
       if (!q) return true;
       return [l.sku, l.produto].some(v => String(v || '').toLowerCase().includes(q)) || l.pedidos.some(p => String(p.numero).includes(q));
     });
@@ -224,7 +228,7 @@
     $('cont').textContent = linhas.length + (linhas.length === 1 ? ' produto' : ' produtos');
     $('linhas').innerHTML = linhas.length ? linhas.map(l => {
       const [rot, cor] = SIT[l.situacao] || ['–', 'neutral'];
-      const peds = l.pedidos.map(p => `<span${p.comNota ? ' class="com-nota" title="Pedido já tem nota fiscal: o estoque foi baixado pela nota e ele não conta como explicação da reserva"' : ''}>${esc(p.numero)} <small>· ${esc(p.situacao)}${p.comNota ? ' · <b>já tem nota</b>' : ''} · ${esc(p.data)} · ${fmt(p.qtd)} un.</small></span>`).join('');
+      const peds = l.pedidos.map(p => `<span${p.comNota ? ' class="com-nota" title="Pedido já tem nota fiscal: o estoque foi baixado pela nota e ele não conta como explicação da reserva"' : ''}>${esc(p.numero)} <small>· ${esc(p.situacao)}${p.comNota ? ' · <b>já tem nota</b>' : ''}${p.faturado ? ' · <b class="fat">já faturado, reserva não baixou</b>' : ''} · ${esc(p.data)} · ${fmt(p.qtd)} un.</small></span>`).join('');
       return `<tr>
         <td><span class="sku">${esc(l.sku || '(sem código)')}</span><span class="prod">${esc(l.produto)}</span></td>
         <td class="r num">${l.semEstoqueLido ? "<small class=\"muted\">lendo…</small>" : fmt(l.saldo)}</td>
