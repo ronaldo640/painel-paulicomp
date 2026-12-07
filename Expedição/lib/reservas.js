@@ -390,7 +390,23 @@ export async function reservasHandler(req, res) {
     // Relê o estoque de um produto só (botão ↻ da linha), na hora.
     if (req.query.produto) {
       const token = process.env[FILIAIS[filial]];
-      const id = Number(req.query.produto);
+      let id = Number(req.query.produto);
+      // ?produto=SKU: acha o id pelo código (no que já foi lido ou, se não estiver, na busca do Tiny).
+      if (!id) {
+        const sku = String(req.query.produto).trim();
+        const [g] = await sql`SELECT produto_id FROM reserva_produtos WHERE filial = ${filial} AND upper(sku) = upper(${sku}) LIMIT 1`;
+        if (g) id = Number(g.produto_id);
+        else {
+          const achados = ((await tiny('produtos.pesquisa.php', { token, pesquisa: sku }).catch(() => ({}))).produtos || [])
+            .map(x => x.produto || x).filter(x => String(x.codigo || '').trim().toUpperCase() === sku.toUpperCase());
+          if (!achados.length) return res.status(200).json({ ok: false, error: `SKU ${sku} não encontrado no Tiny da filial ${filial}.` });
+          id = Number(achados[0].id);
+          await sql`INSERT INTO reserva_produtos (filial, produto_id, sku, nome) VALUES (${filial}, ${id}, ${String(achados[0].codigo).trim()}, ${achados[0].nome || ''})
+            ON CONFLICT (filial, produto_id) DO NOTHING`;
+          await esperar(PAUSA_MS);
+        }
+      }
+      const [antes] = await sql`SELECT reservado::float AS reservado, lido_em FROM reserva_produtos WHERE filial = ${filial} AND produto_id = ${id}`;
       try {
         const r = await tiny('produto.obter.estoque.php', { token, id: String(id) });
         const p = r.produto || {};
@@ -424,7 +440,7 @@ export async function reservasHandler(req, res) {
               WHERE filial = ${filial} AND pedido_id = ${ped.pedido_id}`;
           }
         }
-        return res.status(200).json({ ok: true, filial, produtoId: id, saldo: num(p.saldo), reservado: num(p.saldoReservado) ?? 0 });
+        return res.status(200).json({ ok: true, filial, produtoId: id, saldo: num(p.saldo), reservado: num(p.saldoReservado) ?? 0, antes: antes || null });
       } catch (e) {
         return res.status(200).json({ ok: false, error: e.message });
       }
