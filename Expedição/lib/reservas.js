@@ -445,6 +445,21 @@ export async function reservasHandler(req, res) {
         return res.status(200).json({ ok: false, error: e.message });
       }
     }
+    // Consulta pontual de nota fiscal pelo número (só leitura), para conferência; sem dados do cliente.
+    if (req.query.nota) {
+      const token = process.env[FILIAIS[filial]];
+      const r = await tiny('notas.fiscais.pesquisa.php', { token, numero: String(req.query.nota) }).catch(e => ({ erro: e.message }));
+      const lista = (r.notas_fiscais || []).map(x => x.nota_fiscal || x);
+      const det = [];
+      for (const n of lista.slice(0, 3)) {
+        await esperar(PAUSA_MS);
+        const d = await tiny('nota.fiscal.obter.php', { token, id: String(n.id) }).catch(e => ({ erro: e.message }));
+        const { cliente, endereco_entrega, enderecoEntrega, parcelas, ...resto } = d.nota_fiscal || {};
+        if (resto.itens) resto.itens = resto.itens.map(x => x.item || x).map(i => `${i.codigo} x${i.quantidade}`);
+        det.push({ lista: { id: n.id, numero: n.numero, situacao: n.situacao, data: n.data_emissao }, obter: resto, erro: d.erro });
+      }
+      return res.status(200).json({ ok: true, filial, erro: r.erro, notas: det });
+    }
     // Consulta pontual de um pedido pelo número (só leitura), para conferir situação e nota.
     if (req.query.pedido) {
       const token = process.env[FILIAIS[filial]];
