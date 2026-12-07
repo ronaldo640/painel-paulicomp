@@ -464,7 +464,7 @@ export async function reservasHandler(req, res) {
     if (req.query.pedido) {
       const token = process.env[FILIAIS[filial]];
       const r = await tiny('pedidos.pesquisa.php', { token, numero: String(req.query.pedido) }).catch(e => ({ erro: e.message }));
-      const lista = (r.pedidos || []).map(x => x.pedido || x);
+      const lista = req.query.id ? [{ id: String(req.query.id) }] : (r.pedidos || []).map(x => x.pedido || x);
       const det = [];
       for (const p of lista.slice(0, 3)) {
         await esperar(PAUSA_MS);
